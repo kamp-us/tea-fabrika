@@ -313,20 +313,23 @@ const group = SettingGroup.make("demo", ...Settings.all);
 /** A group started on a file held in memory and no environment: the exit of its start, with the values or the one error. */
 export const started = (toml: string) =>
   group.pipe(
-    Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: "/work" })),
     Effect.provide(
-      Layer.merge(
-        Layer.succeed(FileSystem.FileSystem)(
-          FileSystem.makeNoop({
-            exists: (path) => Effect.succeed(path === "/work/.demo/demo.toml"),
-            readFileString: (path) =>
-              path === "/work/.demo/demo.toml" ? Effect.succeed(toml) : Effect.die(`no file at ${path}`),
-          }),
+      SettingGroup.layer(group, { version: "1.0.0", repo: "/work" }).pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            Layer.succeed(FileSystem.FileSystem)(
+              FileSystem.makeNoop({
+                exists: (path) => Effect.succeed(path === "/work/.demo/demo.toml"),
+                readFileString: (path) =>
+                  path === "/work/.demo/demo.toml" ? Effect.succeed(toml) : Effect.die(`no file at ${path}`),
+              }),
+            ),
+            Path.layer,
+          ),
         ),
-        Path.layer,
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
       ),
     ),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
     Effect.exit,
   );
 

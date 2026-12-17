@@ -7,6 +7,7 @@ import * as ByteSize from "effect/ByteSize";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Formatter from "effect/Formatter";
+import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -63,7 +64,7 @@ const resolve = Effect.fnUntraced(function* (text: string) {
 });
 
 const layers = <A, E, R>(work: Effect.Effect<A, E, R | Toml | Digest.Digest>) =>
-  work.pipe(Effect.provide(TomlParser.layer), Effect.provide(Digest.layerWebCrypto));
+  work.pipe(Effect.provide(TomlParser.layer.pipe(Layer.provideMerge(Digest.layerWebCrypto))));
 
 // fast-check supplies edge-biased tapes; each move changes the currently selected source value.
 const Natural = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }));

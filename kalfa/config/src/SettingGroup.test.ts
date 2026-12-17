@@ -184,6 +184,13 @@ const touched = Effect.map(Recorder.calls(FileSystem.FileSystem), (calls) =>
 const environment = (vars: Readonly<Record<string, string>> = {}) => ({ HOME, ...vars });
 
 /** The start on a scene: the exit, the paths the file system was asked about, the spans and the log lines. */
+/** A group on these memory files, read with the test's environment. */
+const inMemory = (group: Group, files: Readonly<Record<string, string>>) =>
+  SettingGroup.layer(group, { version: VERSION, repo: ROOT }).pipe(
+    Layer.provideMerge(MemoryFiles.layer({ files })),
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment() }))),
+  );
+
 const start = (group: Group, scene: Scene) => {
   const spans: Array<Tracer.Span> = [];
   const logs: Array<string> = [];
@@ -217,9 +224,8 @@ const start = (group: Group, scene: Scene) => {
       Layer.merge(
         watched(scene.disk),
         ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...(scene.env ?? environment()) } })),
-      ),
+      ).pipe(Layer.provideMerge(Logger.layer([logger]))),
     ),
-    Effect.provide(Logger.layer([logger])),
     Effect.provideService(References.MinimumLogLevel, "All"),
     Effect.provideService(Tracer.Tracer, tracer),
   );
@@ -1364,11 +1370,7 @@ it.effect.prop(
         }
       });
 
-      yield* readers.pipe(
-        Effect.provide(SettingGroup.layer(group, { version: VERSION, repo: ROOT })),
-        Effect.provide(MemoryFiles.layer({ files })),
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...environment() } }))),
-      );
+      yield* readers.pipe(Effect.provide(inMemory(group, files)));
     }),
   check,
 );
@@ -1444,11 +1446,7 @@ it.effect.prop(
       });
 
       const started = <A, E, R>(program: Effect.Effect<A, E, R>) =>
-        program.pipe(
-          Effect.provide(SettingGroup.layer(group, { version: VERSION, repo: ROOT })),
-          Effect.provide(MemoryFiles.layer({ files })),
-          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...environment() } }))),
-        );
+        program.pipe(Effect.provide(inMemory(group, files)));
 
       const first = yield* started(
         Effect.gen(function* () {

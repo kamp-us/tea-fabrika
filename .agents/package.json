@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*"
   },
   "volta": {

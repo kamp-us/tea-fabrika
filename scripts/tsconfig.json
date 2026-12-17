@@ -3,7 +3,7 @@
   // @demlik/tea (lint holds that, .oxlintrc.json), so it needs no duplicate-package allowance: the
   // base's one is `.agents/**` alone (oxlint-plugins/duplicate-packages.repo.test.ts). The other scripts
   // here are not checked yet, but the code-graph patch's laws (ticket 2758) are.
-  "extends": "../tsconfig.base.json",
+  "extends": "@kalfa/quality/tsconfig",
   "include": [
     "typecheck.ts",
     "typecheck/*.ts",

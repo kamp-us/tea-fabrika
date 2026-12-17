@@ -77,8 +77,11 @@ const inWorld = <A, E>(
 
     return yield* program(inner, contents);
   }).pipe(
-    Effect.provide(ledger),
-    Effect.provide(MemoryStore.layer({ values: { value: "a value" }, keys: { key: keyRing(seed).key(1) } })),
+    Effect.provide(
+      ledger.pipe(
+        Layer.provideMerge(MemoryStore.layer({ values: { value: "a value" }, keys: { key: keyRing(seed).key(1) } })),
+      ),
+    ),
   );
 
 /** `Secrets` over the memory store's `contents`, with slots handed in: two of these over one keeping layer are two builds that share it. */

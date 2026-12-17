@@ -6,7 +6,7 @@
 import { NodeSocket, NodeSocketServer } from "@effect/platform-node";
 import { assert, expect, it } from "@effect/vitest";
 import type { Tracer } from "effect";
-import { Arbitrary, Deferred, Effect, Exit, Option, Predicate, Queue, Schema, Stream } from "effect";
+import { Arbitrary, Deferred, Effect, Exit, Option, Predicate, Queue, Schema, Stream, Layer } from "effect";
 import { Socket, SocketServer } from "effect/socket";
 import { Format, Transport } from "./index.ts";
 import type { Traced } from "./index.ts";
@@ -158,8 +158,9 @@ it.live.prop(
         }
       }
     }).pipe(
-      Effect.provide(Format.layerJsonRpc),
-      Effect.provide(NodeSocketServer.layerWebSocket({ host: HOST, port: 0 })),
+      Effect.provide(
+        Format.layerJsonRpc.pipe(Layer.provideMerge(NodeSocketServer.layerWebSocket({ host: HOST, port: 0 }))),
+      ),
     ),
   { timeout: 20_000, arbitrary: { seed: SEED, runs: 5 } },
 );
@@ -211,8 +212,9 @@ it.live.prop(
 
       expect(world.acquisitions, "the server accepted one socket for each connect").toBe(connectionCases(draw).length);
     }).pipe(
-      Effect.provide(Format.layerJsonRpc),
-      Effect.provide(NodeSocketServer.layerWebSocket({ host: HOST, port: 0 })),
+      Effect.provide(
+        Format.layerJsonRpc.pipe(Layer.provideMerge(NodeSocketServer.layerWebSocket({ host: HOST, port: 0 }))),
+      ),
     ),
   { timeout: 20_000, arbitrary: { seed: SEED, runs: 5 } },
 );

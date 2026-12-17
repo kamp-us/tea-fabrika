@@ -129,7 +129,7 @@ it.effect.prop(
           vi.resetModules();
           yield* Effect.tryPromise({
             try: () => import("../dev.ts"),
-            catch: (cause: unknown) => new Error("dev import failed", { cause }),
+            catch: (cause: unknown) => ImportError.make({ message: "dev import failed", cause }),
           });
           instanceFailure(yield* Effect.exit(cli.work!), "parent_gone");
           expect(

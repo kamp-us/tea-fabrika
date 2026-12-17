@@ -45,6 +45,10 @@ class CheckError extends Schema.TaggedError<CheckError, { readonly brand: unique
   cause: Schema.Defect(),
 }) {}
 
+/** The local state layer with Node's crypto and services fed in, as the dev stack runs it. */
+const onNode = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
+  layer.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer));
+
 /** One step on the real disk, through Effect's FileSystem and Path. */
 const disk = <A, E>(use: (fs: FileSystem.FileSystem, path: Path.Path) => Effect.Effect<A, E>) =>
   Effect.runPromise(
@@ -659,7 +663,7 @@ describe("P16 copied-file real instance, serial", () => {
                 .pipe(Effect.provideService(Scope.Scope, left));
 
               if (fail) {
-                return yield* Effect.fail(new Error(`planted instance failure ${value}`));
+                return yield* CheckError.make({ message: `planted instance failure ${value}`, cause: value });
               }
 
               return value;
@@ -852,11 +856,7 @@ describe("P16 copied-file real instance, serial", () => {
                       });
                     }),
                   ),
-                ).pipe(
-                  Effect.provide(localState()),
-                  Effect.provide(SecureRandom.layerWebCrypto),
-                  Effect.provide(NodeServices.layer),
-                ),
+                ).pipe(Effect.provide(onNode(localState()))),
               );
             }
           });
@@ -1039,11 +1039,7 @@ describe("P16 copied-file real instance, serial", () => {
                     });
                   }),
                 ),
-              ).pipe(
-                Effect.provide((await import("alchemy/State/LocalState")).localState()),
-                Effect.provide(SecureRandom.layerWebCrypto),
-                Effect.provide(NodeServices.layer),
-              ),
+              ).pipe(Effect.provide(onNode((await import("alchemy/State/LocalState")).localState()))),
             );
 
           // The restart comes back on the same port: held across both starts, never re-asked.

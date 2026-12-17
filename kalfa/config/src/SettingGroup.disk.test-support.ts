@@ -642,9 +642,8 @@ export const run = (scene: Scene) => {
             ? ConfigProvider.make(() => Effect.fail(new ConfigProvider.SourceError({ message: "refused" })))
             : ConfigProvider.fromEnv({ env: { ...place.env } }),
         ),
-      ),
+      ).pipe(Layer.provideMerge(Logger.layer([logger]))),
     ),
-    Effect.provide(Logger.layer([logger])),
     Effect.provideService(References.MinimumLogLevel, "All"),
     Effect.provideService(Tracer.Tracer, tracer),
   );

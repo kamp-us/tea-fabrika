@@ -1,30 +1,9 @@
 {
-  "extends": "../../../tsconfig.base.json",
+  "extends": "@kalfa/quality/tsconfig",
   "compilerOptions": {
     "erasableSyntaxOnly": true,
-    "plugins": [
-      {
-        "name": "@effect/language-service",
-        "allowedDuplicatedPackages": ["effect"],
-        "overrides": [
-          {
-            "include": ["**/*.ts"],
-            "options": {
-              "diagnosticSeverity": {
-                "unnecessaryArrowBlock": "error",
-                "preferUnsafeConstructor": "error",
-                "unnecessaryEffectGen": "error",
-                "runOfExitToRunExit": "error",
-                "effectSucceedWithVoid": "error",
-                "schemaNumber": "error",
-                "schemaClassMissingBrand": "error",
-                "instanceOfSchema": "error"
-              }
-            }
-          }
-        ]
-      }
-    ]
+    // This package installs effect 4.2.0 beside the build pin on purpose, to run the kalfa packages' tests on it.
+    "plugins": [{ "name": "@effect/language-service", "allowedDuplicatedPackages": ["effect"] }]
   },
   "include": ["src", "vitest.config.ts"]
 }

@@ -1,29 +1,7 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "@kalfa/quality/tsconfig",
   "compilerOptions": {
-    "erasableSyntaxOnly": true,
-    "plugins": [
-      {
-        "name": "@effect/language-service",
-        "overrides": [
-          {
-            "include": ["**/*.ts"],
-            "options": {
-              "diagnosticSeverity": {
-                "unnecessaryArrowBlock": "error",
-                "preferUnsafeConstructor": "error",
-                "unnecessaryEffectGen": "error",
-                "runOfExitToRunExit": "error",
-                "effectSucceedWithVoid": "error",
-                "schemaNumber": "error",
-                "schemaClassMissingBrand": "error",
-                "instanceOfSchema": "error"
-              }
-            }
-          }
-        ]
-      }
-    ]
+    "erasableSyntaxOnly": true
   },
   "include": ["src", "tsdown.config.ts", "vitest.config.ts", "vitest.integration.config.ts"]
 }

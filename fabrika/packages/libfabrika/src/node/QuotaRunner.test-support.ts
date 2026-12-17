@@ -270,9 +270,8 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
         ProcessStore.layer(sql(name), {
           process: status.state.process,
           accounting: accounting(name),
-        }),
+        }).pipe(Layer.provideMerge(data())),
       ),
-      Effect.provide(data()),
     );
   });
 
@@ -341,9 +340,8 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
           ProcessStore.layer(sql(name), {
             process: status.state.process,
             accounting: accounting(name),
-          }),
+          }).pipe(Layer.provideMerge(data())),
         ),
-        Effect.provide(data()),
       );
     }),
     journal: (name) =>

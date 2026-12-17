@@ -99,9 +99,8 @@ corners: `typeof x === "object" && x !== null` is true for an array, `Predicate.
 
 ## Holds it
 
-- Effect's checker, on today in `tsconfig.base.json`: `globalRandomInEffect` and the others there.
-  Off, and proposed to turn on: `globalFetchInEffect`, `globalDateInEffect` (Effect code guidelines
-  study, experiment 262, not on main yet).
+- Effect's checker runs at Effect's own defaults (`kalfa/quality/tsconfig.base.json`, spec 3649), where
+  `globalRandomInEffect`, `globalFetchInEffect` and `globalDateInEffect` are off, so `tsc` no longer holds them.
 - No check finds a hand guard, a hand version compare, a hand patch or a fixed retry. Review asks,
   for each new hand-built part, which Effect module is nearest and why it was not used.
 

@@ -162,13 +162,16 @@ export const startWorker = Effect.fn("emailExam.startWorker")(function* (
   );
 
   yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
-    Effect.provide(localState()),
     Effect.provide(
-      Layer.mergeAll(
-        Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
-        Layer.succeed(ArtifactStore, createArtifactStore()),
-        Interaction.layerNonInteractive(),
-        AuthProvidersLive,
+      localState().pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
+            Layer.succeed(ArtifactStore, createArtifactStore()),
+            Interaction.layerNonInteractive(),
+            AuthProvidersLive,
+          ),
+        ),
       ),
     ),
   );

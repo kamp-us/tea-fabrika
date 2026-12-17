@@ -273,12 +273,13 @@ export const start = <R extends ReadonlyArray<Setting.Any>>(
         repo: ROOT,
         here: options.here,
         ...(options.flags === undefined ? {} : { flags: options.flags }),
-      }),
-    ),
-    Effect.provide(
-      Layer.merge(
-        MemoryFiles.layer({ files }),
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME, ...options.env } })),
+      }).pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            MemoryFiles.layer({ files }),
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME, ...options.env } })),
+          ),
+        ),
       ),
     ),
     Effect.exit,

@@ -21,6 +21,11 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock, TestConsole } from "effect/testing";
 import { expect, vi } from "vitest";
 
+class ImportError extends Schema.TaggedError<ImportError, { readonly brand: unique symbol }>()("ImportError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
 const cli = vi.hoisted(() => ({
   // SAFETY: work starts unset; the CLI mock stores the Effect it was handed.
   work: undefined as Effect.Effect<unknown, unknown> | undefined,
@@ -136,7 +141,7 @@ it.effect.prop(
           vi.resetModules();
           yield* Effect.tryPromise({
             try: () => import("../grant.ts"),
-            catch: (cause: unknown) => new Error("grant import failed", { cause }),
+            catch: (cause: unknown) => ImportError.make({ message: "grant import failed", cause }),
           });
           expect(cli.work).toBeDefined();
           // Plant (run once): in grant.ts, fetch the target before parsing the URL; `sent` is not [].
@@ -180,7 +185,7 @@ it.effect.prop(
       vi.resetModules();
       yield* Effect.tryPromise({
         try: () => import("../grant.ts"),
-        catch: (cause: unknown) => new Error("grant import failed", { cause }),
+        catch: (cause: unknown) => ImportError.make({ message: "grant import failed", cause }),
       });
       // Plant (run once): in grant.ts, fetch before the usage check; `sent` is not [].
       typed((yield* run(f.fetch)).exit, usage);
@@ -298,7 +303,7 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
         const { sent: calls, fetch } = fetches((_url, options) => {
           if (options?.method === "POST") {
             if (mode === "post") {
-              return Promise.reject(new Error("post unavailable"));
+              return Promise.reject(new TypeError("post unavailable"));
             }
 
             if (mode === "status") {
@@ -315,7 +320,7 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
           }
 
           if (mode === "get") {
-            return Promise.reject(new Error("get unavailable"));
+            return Promise.reject(new TypeError("get unavailable"));
           }
 
           if (mode === "json") {
@@ -349,7 +354,7 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
         vi.resetModules();
         yield* Effect.tryPromise({
           try: () => import("../grant.ts"),
-          catch: (cause: unknown) => new Error("grant import failed", { cause }),
+          catch: (cause: unknown) => ImportError.make({ message: "grant import failed", cause }),
         });
         const before = DateTime.toEpochMillis(DateTime.nowUnsafe());
         const { exit, logged } = yield* run(fetch);
@@ -443,7 +448,7 @@ it.effect.prop(
       vi.resetModules();
       yield* Effect.tryPromise({
         try: () => import("../grant.ts"),
-        catch: (cause: unknown) => new Error("grant import failed", { cause }),
+        catch: (cause: unknown) => ImportError.make({ message: "grant import failed", cause }),
       });
       // Plant (run once): in grant.ts, fetch in the ShowHelp handler; `sent` is not [].
       typed((yield* run(f.fetch)).exit, "bad_args");

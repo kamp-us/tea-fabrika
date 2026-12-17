@@ -243,8 +243,7 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
 
               return yield* Effect.exit(flow.call(ledger));
             }).pipe(
-              Effect.provide(under(flow.rules)),
-              Effect.provide(log.layer),
+              Effect.provide(under(flow.rules).pipe(Layer.provideMerge(log.layer))),
               Effect.provideService(References.MinimumLogLevel, "All"),
               Effect.withTracer(watch.tracer),
             );

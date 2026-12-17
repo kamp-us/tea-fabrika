@@ -157,7 +157,6 @@ const driver = (p: Page, url: string, tab: string) =>
         const pending = new Map<number, (frame: unknown) => void>();
 
         const call = (method: string, params: Schema.Json) =>
-          // @effect-diagnostics-next-line newPromise:off -- this runs inside the browser page, where Effect is not loaded
           new Promise<any>((done) => {
             const id = ++serial;
             pending.set(id, done);
@@ -178,7 +177,6 @@ const driver = (p: Page, url: string, tab: string) =>
             signed: await proof(`fabrika-hello\n${url}\n${tab}\n${nonce}`),
           });
 
-        // @effect-diagnostics-next-line newPromise:off -- this runs inside the browser page, where Effect is not loaded
         const first = await new Promise<any>((done, fail) => {
           socket = new WebSocket(`${url.replace("http", "ws")}/client/${encodeURIComponent(fingerprint)}/${tab}`);
           socket.onerror = () => fail(new Error("WebSocket failed"));

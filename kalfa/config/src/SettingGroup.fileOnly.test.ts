@@ -228,9 +228,8 @@ const start = (group: Group, scene: Scene) => {
             ...(scene.preserveEmptyStrings === true ? { preserveEmptyStrings: true } : {}),
           }),
         ),
-      ),
+      ).pipe(Layer.provideMerge(Logger.layer([logger]))),
     ),
-    Effect.provide(Logger.layer([logger])),
     Effect.provideService(References.MinimumLogLevel, "All"),
     Effect.provideService(Tracer.Tracer, tracer),
   );

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "@effect/vitest";
 // The id format, clocks, rollback and exhaustion are Id.Generator's own laws, in Id.test.ts.
 import { Stub } from "@kampus/vitest";
-import { Cause, Effect, Exit, Option, Schema, Tracer, Match } from "effect";
+import { Cause, Effect, Exit, Option, Schema, Tracer, Match, Layer } from "effect";
 import { WebCrypto } from "effect/crypto";
 import { TestClock } from "effect/testing";
 import { processClocks } from "../Id.test-support.ts";
@@ -217,8 +217,7 @@ describe("P10 shared process ids", () => {
             }
           }
         }).pipe(
-          Effect.provide(ProcessIdGenerator.layer),
-          Effect.provide(WebCrypto.layer(crypto)),
+          Effect.provide(ProcessIdGenerator.layer.pipe(Layer.provideMerge(WebCrypto.layer(crypto)))),
           Effect.withTracer(tracer),
         );
       },

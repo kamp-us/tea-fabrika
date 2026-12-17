@@ -202,8 +202,7 @@ it.effect(
         const exit = yield* busyProgram(made)()(Stream.make(0)).pipe(
           wrap(seen),
           Stream.runDrain,
-          Effect.provide(world.layer),
-          Effect.provide(ear.layer),
+          Effect.provide(world.layer.pipe(Layer.provideMerge(ear.layer))),
           Effect.exit,
         );
 

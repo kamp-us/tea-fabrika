@@ -19,7 +19,7 @@ import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
-import { bytes, generatorWith } from "./Id.test-support.ts";
+import { bytes, generatorWith, clockedGenerator } from "./Id.test-support.ts";
 import * as Front from "./Id.ts";
 import { ProcessId } from "./ProcessId.ts";
 
@@ -1090,11 +1090,7 @@ describe("T518 shared Id generator", () => {
         const calls = yield* Recorder.calls(Front.Validation, "decode");
 
         return { returned: ids, recorded: calls.map(([, encoded]) => encoded) };
-      }).pipe(
-        Effect.provide(generatorWith(bytes(schedule.entropy))),
-        Effect.provide(TestClock.layer()),
-        Effect.provide(Recorder.layer(Front.Validation, validation)),
-      );
+      }).pipe(Effect.provide(clockedGenerator(schedule.entropy, Recorder.layer(Front.Validation, validation))));
 
       // The independent model checks the IDs themselves. The Recorder captures the live validation
       // arguments in order, including fibers that finish out of order.

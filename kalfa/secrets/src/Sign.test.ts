@@ -92,6 +92,7 @@ it.effect.prop(
       for (const each of classes) {
         const stand = standIn();
         const held = stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, 0));
+        const keys = { [ITEM]: held };
 
         const signed = yield* Effect.gen(function* () {
           const given = yield* signAs(key, objectFor(secret), each.bytes);
@@ -103,10 +104,7 @@ it.effect.prop(
             kept,
             valid: yield* signer.verify(kept[0] ?? keptKey(held, "none"), given.signature, each.bytes),
           };
-        }).pipe(
-          Effect.provide(memorySigning([key], [memoryRoute(secret)], { keys: { [ITEM]: held } })),
-          Effect.provide(stand.layer),
-        );
+        }).pipe(Effect.provide(Layer.provideMerge(memorySigning([key], [memoryRoute(secret)], { keys }), stand.layer)));
 
         expect(signed.given.version, `${each.id}: the store's version`).toBe("1");
         expect(signed.given.algorithm, `${each.id}: the declared algorithm`).toBe(Signature.rsaPkcs1v15Sha256);
@@ -601,9 +599,8 @@ it.effect.prop(
               MemoryStore.recorder,
               MemoryStore.publicKeys,
             ),
-          ),
+          ).pipe(Layer.provideMerge(stand.layer)),
         ),
-        Effect.provide(stand.layer),
       );
 
       expect(seen.versions, "both versions are kept").toEqual(["1", "2"]);
@@ -979,8 +976,11 @@ it.effect(
       );
       expect(Hex.encode(signed.signature), "and it is the known signature").toBe(Hex.encode(VECTOR.signature));
     }).pipe(
-      Effect.provide(Signer.layer),
-      Effect.provide(EffectSignature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
+      Effect.provide(
+        Signer.layer.pipe(
+          Layer.provideMerge(EffectSignature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
+        ),
+      ),
     ),
 );
 

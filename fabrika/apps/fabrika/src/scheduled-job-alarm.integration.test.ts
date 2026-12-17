@@ -3,7 +3,7 @@
 import { NodeServices } from "@effect/platform-node";
 import type { From } from "@kampus/libfabrika/processes/Mailbox";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
-import { Clock, Effect, FileSystem, Path, Schema, Array as Arr, Formatter } from "effect";
+import { Clock, Effect, FileSystem, Path, Schema, Array as Arr, Formatter, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { expect, it } from "vitest";
@@ -177,6 +177,6 @@ it("scenario: L5 real local alarms write three beats and save the idle model's n
           expect(stable.alarm).toBe(stable.before.view.next);
         }
       }).pipe(Effect.provide(localState()));
-    }).pipe(Effect.scoped, Effect.provide(SecureRandom.layerWebCrypto), Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(NodeServices.layer)))),
   );
 }, 180_000);

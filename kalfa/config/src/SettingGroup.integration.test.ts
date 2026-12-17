@@ -4,7 +4,7 @@
 // and error on both. It writes to a temp folder, so it is an integration law and runs in main's full run.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { ConfigProvider, Effect, Exit, FileSystem, Path, Schema } from "effect";
+import { ConfigProvider, Effect, Exit, FileSystem, Path, Schema, Layer } from "effect";
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import { fileAt } from "./SettingGroup.edit.test-support.ts";
@@ -51,8 +51,11 @@ const run = (home: string, repo: string) =>
 
     return { values, origins };
   }).pipe(
-    Effect.provide(SettingGroup.layer(group, { version: "1.2.3", repo })),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home } }))),
+    Effect.provide(
+      SettingGroup.layer(group, { version: "1.2.3", repo }).pipe(
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home } }))),
+      ),
+    ),
     Effect.exit,
     Effect.map(outcome),
   );

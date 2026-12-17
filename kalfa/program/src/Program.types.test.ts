@@ -49,7 +49,7 @@ const counter = Program.make("counter").pipe(
 const journalTypes = () => {
   const stream = Stream.make(Lookup.make({ user: "octocat" })).pipe(github());
   const drained = stream.pipe(Stream.runDrain);
-  const provided = drained.pipe(Effect.provide(Journal.layerMemory), Effect.provide(silent));
+  const provided = drained.pipe(Effect.provide(Journal.layerMemory.pipe(Layer.provideMerge(silent))));
 
   expectTypeOf<Stream.Services<typeof stream>>().toEqualTypeOf<HttpClient.HttpClient | Journal>();
   expectTypeOf<Stream.Error<typeof stream>>().toEqualTypeOf<never>();

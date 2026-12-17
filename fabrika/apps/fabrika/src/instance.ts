@@ -62,8 +62,7 @@ export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Bu
       );
 
       return deploy({ stack: stack(built, checked, local), stage: "local", dev: true, scope }).pipe(
-        Effect.provide(localState()),
-        Effect.provide(engine),
+        Effect.provide(localState().pipe(Layer.provideMerge(engine))),
       );
     },
   );
