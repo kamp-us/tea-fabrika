@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One question, two places to answer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f8f5;color:#242a29;font:16px/1.5 system-ui,sans-serif}main{max-width:1060px;margin:0 auto;padding:36px 24px}
+h1{font:600 clamp(26px,4vw,39px)/1.15 system-ui;letter-spacing:-.04em;margin:8px 0}h2{font-size:17px;margin:0 0 8px}p{margin:6px 0 16px}small,.small,dt{font-size:13px;color:#596461}strong{color:#144c43}header{max-width:740px}
+button,textarea,select{font:inherit;color:inherit;background:white;border:1px solid #c9d1cf;border-radius:8px;padding:8px 12px;max-width:100%}button{cursor:pointer;font-size:14px;font-weight:530}button:hover{background:#eef5f0;border-color:#24765d}button[aria-pressed=true],.primary{background:#175c4b;border-color:#175c4b;color:white}.primary:hover,button[aria-pressed=true]:hover{background:#0b4738}
+nav,.buttons,form div{display:flex;gap:7px;flex-wrap:wrap;align-items:center}section,aside{background:white;border:1px solid #d6dcd8;border-radius:14px;padding:20px;min-width:0}article{display:grid;grid-template-columns:1.45fr 1fr;gap:16px;margin-top:18px;align-items:start}
+#thread{max-height:440px;overflow:auto;padding-right:5px}#thread div{white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid #e7ebe8;padding:14px 0}#thread div:first-child{border:0}#thread strong{display:block;font-size:13px;margin-bottom:3px}
+#guide{margin:14px 0 9px}dl{margin:0}dd{margin:2px 0 12px;overflow-wrap:anywhere}#result{padding:12px;border-radius:8px;background:#e9f4ed;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}textarea{width:100%;display:block;margin:12px 0;font:14px/1.5 ui-monospace,monospace;resize:vertical}form{padding-top:15px;border-top:1px solid #e3e9e4}label{font-size:14px}.small{margin-top:15px}#reset{margin-left:auto}
+@media(max-width:720px){article{grid-template-columns:1fr}main{padding:22px 14px}section,aside{padding:15px}#thread{max-height:360px}}
+</style>
+<main>
+<header>
+<small>Tracker · Offline experiment · No real messages or purchases</small>
+<h1>One question, two places to answer</h1>
+<p>What if someone answers in fabsh while you’re typing on GitHub? Try both orders. Watch which input reaches the flow and how many times work starts.</p>
+</header>
+<nav aria-label="Scenarios"><button id="land">Repair a footer</button><button id="meteor">Print a meteor</button><button id="reset">Start over</button></nav>
+<p id="guide"></p>
+<div class="buttons" id="steps"></div>
+<article>
+<section>
+<h2 id="title"></h2><div id="thread" aria-live="polite"></div>
+<form id="composer">
+<label for="body">Try a new comment on this issue</label>
+<textarea id="body" rows="3" spellcheck="false"></textarea>
+<div><label>As <select id="person"><option>Ada</option><option>Noor</option><option>Unlinked account</option></select></label><button class="primary" type="submit">Simulate reply</button></div>
+</form>
+</section>
+<aside>
+<h2>Inside the flow</h2><dl id="facts"></dl>
+<p id="result" role="status"></p>
+<h2>Try in any order</h2><div class="buttons" id="more"></div>
+</aside>
+</article>
+<p class="small">Draft spelling. People, permissions, time, GitHub delivery and work are simulated. Each accepted answer here creates one input. This cannot prove what a shop does after losing a receipt. An issue comment cannot approve a protected action.</p>
+</main>
+<script id="model">
+const repair="Keep the label Help and link it to /support. Add a mobile screenshot.";
+const shortFix="Use /contact for the Help link.";
+const scenarios={
+ land:{title:"Ticket 7 · Repair the Help link",flow:"@t7",initial:57,by:"Ada",verb:"fix",example:repair,
+  guide:"Noor sends a fix in fabsh. A new review arrives before Ada posts her old draft. Which commit gets another fix?",
+  steps:["room","next","late","fresh"],more:["chat","github","edit","repeat","lose","quote","wrong","protected"]},
+ meteor:{title:"Ticket 42 · One meteor flipbook",flow:"@night",initial:42,by:"Noor",verb:"pick",example:"east",
+  guide:"Try picking east on GitHub first. Then edit the comment, deliver it again and send west in fabsh. Watch the number of print requests.",
+  steps:["github","edit","repeat","room"],more:["chat","other","expire","next","late","fresh","quote","wrong","lose"]},
+};
+function question(key,round){
+ const q=scenarios[key],id="q"+(q.initial+round);
+ const target=key==="land"?"c"+(11+round):"M"+(17+round);
+ const text=key==="land"?
+  "The reviewer asked for changes on "+target+". Both automatic fixes are used. "+(round?"The new screenshot cuts off Help.":"Help still leads to a missing page.")+"\n\nAda or Noor can send one fix. It can spend money and may lead to a merge if checks and review pass. So far "+(round?"$4.10":"$2.10")+" of $20 is reported. The review cost is unknown.\n\nWrite a new comment, replacing the note with your own.\n/fix "+id+" "+(round?"Retake the screenshot at 375px.":repair):
+  "Noor, which angle should we print for "+target+"? East shows the whole trail. West shows the flash over the ridge. One $8 copy is already funded. Choose before "+(round?"02:25":"02:15")+" UTC.\n\nPost one line as a new comment.\n/pick "+id+" east\n/pick "+id+" west";
+ return {id,target,text,round};
+}
+const bot=(q)=>["Fabrika · "+q.id,q.text];
+function init(key){
+ const q=question(key,0);
+ return {key,q,thread:[bot(q)],answer:null,accepted:[],expired:false,lost:false,last:null,notice:"Waiting for an answer. No new work yet."};
+}
+function apply(state,action){
+ const {q,key}=state,config=scenarios[key],isFix=key==="land";
+ const say=(notice,change={})=>({...state,...change,notice});
+ if(action.kind==="lose")return say(config.by+" lost permission. The question is still tied to the same run.",{lost:true});
+ if(action.kind==="next"){
+  if(q.round||!(state.answer||state.expired))return say("Finish the first question before opening another. This demo has two rounds.");
+  const newer=question(key,1);
+  return say("The old draft still names "+q.id+".",{q:newer,thread:[...state.thread,bot(newer)],answer:null,expired:false});
+ }
+ if(action.kind==="expire"){
+  if(state.answer)return say("The choice was already saved.");
+  return say("The quote expired. No print request.",{expired:true,thread:[...state.thread,["Fabrika",q.id+" expired."] ]});
+ }
+ if(action.kind==="repeat"){
+  if(!state.last)return say("There is no submitted GitHub comment to deliver again.");
+  return say("Repeated delivery. "+state.last+" No new input.");
+ }
+ if(action.kind==="edit"&&!state.last)return say("Send a comment first. There is nothing to edit yet.");
+ if(action.kind==="edit")return say("Editing a comment never submits another answer.",{thread:[...state.thread,["GitHub · edit only",action.text]]});
+ const {person,text,kind}=action;
+ const from=kind==="room"?"fabsh":"GitHub";
+ const thread=kind==="room"?state.thread:[...state.thread,[person,text]];
+ const refuse=notice=>say(notice,{thread,last:kind==="room"?state.last:notice});
+ if(kind==="protected")return refuse("This change requires a human review. A comment cannot supply it.");
+ if(kind==="wrong")return say("That reply was on another issue. No input.");
+ const parts=kind==="room"?[null,config.verb,action.id,action.value]:/^\/(fix|pick) (q[0-9]+) ([^\r\n]+)$/.exec(text.trim());
+ if(!parts)return refuse("Ordinary conversation. No input.");
+ const [,verb,id,value]=parts;
+ if(verb!==config.verb||id!==q.id)return refuse("This does not answer "+q.id+". No input.");
+ if(person==="Unlinked account"||(!isFix&&person!=="Noor")||(state.lost&&person===config.by))return refuse("This account cannot answer here.");
+ if(state.answer)return refuse(id+" was already answered by "+state.answer.person+" in "+state.answer.from+".");
+ if(state.expired)return refuse(id+" expired. No input.");
+ if(!value.trim()||(!isFix&&!["east","west"].includes(value)))return refuse("That value is outside the choices. No input.");
+ const input=isFix?{fix:{notes:value}}:{pick:{side:value}};
+ const accepted={id,target:q.target,person,from,input};
+ const notice=person+" answered "+id+" in "+from+" for "+q.target+". "+(isFix?"One fix requested.":"One "+value+" print requested.");
+ return say(notice,{answer:accepted,thread:[...thread,["Fabrika",notice]],accepted:[...state.accepted,accepted],last:kind==="room"?state.last:notice});
+}
+function options(state){
+ const {key,q}=state,config=scenarios[key],isFix=key==="land";
+ const comment=(person,text)=>({kind:"github",person,text});
+ const original="/"+config.verb+" q"+config.initial+" "+config.example;
+ const fresh="/"+config.verb+" "+q.id+" "+(q.round&&isFix?"Retake the screenshot at 375px.":config.example);
+ return {
+  room:[isFix?"Noor fixes in fabsh":"Pick west in fabsh",{kind:"room",id:"q"+config.initial,value:isFix?shortFix:"west",person:"Noor"}],
+  github:[isFix?"Ada replies first":"Pick east on GitHub",comment(config.by,original)],
+  late:["Send old draft",comment(config.by,original)],
+  fresh:[isFix?"Answer q58":"Answer "+q.id,comment(config.by,isFix?"/fix q58 Retake the screenshot at 375px.":fresh)],
+  next:[isFix?"Review c12":"Open order M18",{kind:"next"}],
+  chat:["Discuss",comment(config.by,isFix?"I think /support is better.":"I like east. Is west brighter?")],
+  other:["Ada tries to pick",comment("Ada",fresh)],
+  edit:["Edit the comment",{kind:"edit",text:isFix?"/fix q57 "+shortFix:"/pick q42 west"}],
+  repeat:["Repeat delivery",{kind:"repeat"}],
+  expire:["Let time run out",{kind:"expire"}],
+  quote:["Quote an answer",comment(config.by,"> "+fresh)],
+  wrong:["Reply on a different issue",{kind:"wrong"}],
+  lose:["Remove "+config.by+"’s permission",{kind:"lose"}],
+  protected:["Try to approve CI",{kind:"protected",text:"/approve "+q.id,person:"Ada"}]
+ };
+}
+</script>
+<script>
+const el=id=>document.getElementById(id);
+let state;
+function begin(key){
+ state=init(key);
+ const config=scenarios[key];
+ el("body").value="/"+config.verb+" "+state.q.id+" "+config.example;
+ el("person").value=config.by;
+ render();
+}
+function send(action){state=apply(state,action);render()}
+function render(){
+ const {q,key,thread,answer,accepted}=state;
+ const config=scenarios[key],buttons=options(state);
+ for(const id of ["land","meteor"])el(id).setAttribute("aria-pressed",String(id===key));
+ el("title").textContent=config.title;
+ el("guide").textContent=config.guide;
+ for(const group of ["more","steps"]){
+  el(group).replaceChildren(...config[group].map((name,i)=>{
+   const [label,action]=buttons[name],b=document.createElement("button");
+   b.textContent=(group==="steps"?(i+1)+". ":"")+label;
+   b.onclick=()=>send(action);
+   return b;
+  }));
+ }
+ const box=el("thread");
+ box.replaceChildren(...thread.map(([who,body])=>{
+   const row=document.createElement("div"),author=document.createElement("strong");
+   author.textContent=who;row.append(author,body);return row;
+ }));
+ box.scrollTop=box.scrollHeight;
+ const facts=[
+   ["Flow and question",config.flow+" · "+q.id+" · "+q.target],
+   ["State",answer?"Answered by "+answer.person+" in "+answer.from:state.expired?"Expired":"Waiting"],
+   ["Eligible now",key==="land"?(state.lost?"Noor":"Ada and Noor"):(state.lost?"Nobody":"Noor")],
+   [key==="land"?"Extra fixes requested":"Print requests",String(accepted.length)],
+   ...accepted.map(a=>["Saved for "+a.id+" · "+a.target, JSON.stringify(a.input)])
+ ];
+ el("facts").replaceChildren(...facts.flatMap(([k,v])=>{
+   const term=document.createElement("dt"),val=document.createElement("dd");
+   term.textContent=k;val.textContent=v;return [term,val];
+ }));
+ el("result").textContent=state.notice;
+}
+el("composer").onsubmit=e=>{e.preventDefault();send({kind:"github",person:el("person").value,text:el("body").value})};
+for(const key of ["land","meteor"])el(key).onclick=()=>begin(key);
+el("reset").onclick=()=>begin(state.key);
+begin("land");
+</script>
+</html>

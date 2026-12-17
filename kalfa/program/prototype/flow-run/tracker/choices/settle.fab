@@ -1,0 +1,21 @@
+from . use land
+from /packs/fabrikalfa use verify_merge, close
+
+args --ticket land.ticket
+     --builder land.builder
+     --reviewer land.reviewer
+inputs fix t7.fix
+outputs decision
+
+land --ticket $ticket --builder $builder --reviewer $reviewer as t7
+verify_merge --ticket $ticket as evidence
+close --ticket $ticket as closer
+
+@t7: done           -> @evidence.check
+@t7: stopped        -> stopped!
+@evidence: verified -> @closer.close
+@evidence: rejected -> stopped!
+@closer: closed     -> done!
+@closer: remaining  -> done!
+@closer: changed    -> stopped!
+@closer: failed     -> stopped!

@@ -1,0 +1,35 @@
+land accepted
+settle accepted
+Successful outputs commit then tracker.decision
+Remove outputs head, check the caller [@t7: done -> @evidence.check] check needs head, and done carries no head
+Succeed when the PR was withdrawn @merger: withdrawn -> done! cannot supply head
+Succeed when the CI retry limit is hit @ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> done! cannot supply head
+Call the commit evidence [@t7: done -> @closer.close { evidence: head }] evidence is a tracker.evidence, and head is a commit
+Forget the caller's stopped case @t7: stopped has no line
+End on a replacement commit before it lands accepted
+Land ticket 8 but verify for ticket 7 accepted
+A commit still has the right type. Checking the ticket, its opening and the merge needs live facts.
+Reserve with the original builder [@slot: held -> @builder.start] builder takes no input start
+Reserve with an explicit start accepted
+Use that version with the same caller accepted
+meteor accepted
+
+Simulate an early input, a restart and an old message.
+Before held, the existing flow forwards builder.fix
+fix early refused holder k41/1 simulated spend 0
+start build-1 took turn holder k41/1 simulated spend 2
+start build-1 repeat holder k41/1 simulated spend 2
+Other run stopped 0 builder sends
+fix fix-1 took turn holder k41/1 simulated spend 4
+start build-1 refused holder k44/3 simulated spend 4
+fix late-fix refused holder k44/3 simulated spend 4
+
+Feed the two proposed replies through the existing public inputs.
+review 1 automatic fixes sent 1 questions 0
+review 2 automatic fixes sent 1 questions 0
+review 3 automatic fixes sent 0 questions 1
+q57 t7.fix -> builder.fix {
+  notes: 'Keep the label Help and link it to /support. Add a mobile screenshot.'
+}
+q42 sky.pick { side: 'east' }
+This part checks the sends only. The old handler does not settle a direct question by id.

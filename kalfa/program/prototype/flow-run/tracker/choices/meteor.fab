@@ -1,0 +1,42 @@
+// Draft. The observatory promises to finish the whole order.
+from /packs/observatory use camera, match, print, receipt, verify_print
+from /packs/fabrikalfa use close
+
+args --ticket close.ticket
+     --judge match.judge
+
+inputs pick sky.pick
+outputs decision
+
+camera --roof west as west
+camera --roof east as east
+match --order $ticket --judge $judge as sky
+print as press
+receipt as orders
+verify_print --ticket $ticket as evidence
+close --ticket $ticket as closer
+
+@west: captured    -> @sky.west
+@east: captured    -> @sky.east
+@west: missed      -> stopped!
+@east: missed      -> stopped!
+
+// The pair includes the two clips, judge, price and expiry. The flow asks.
+@sky: pair         -> ?
+@sky: picked       -> @press.print
+@sky: declined     -> stopped!
+@sky: expired      -> stopped!
+@sky: mismatch     -> stopped!
+
+@press: printed    -> @evidence.check
+@press: uncertain  -> @orders.lookup
+@press: failed     -> stopped!
+@orders: printed   -> @evidence.check
+@orders: unknown   -> stopped!
+
+@evidence: verified -> @closer.close
+@evidence: rejected -> stopped!
+@closer: closed     -> done!
+@closer: remaining  -> stopped!
+@closer: changed    -> stopped!
+@closer: failed     -> stopped!
