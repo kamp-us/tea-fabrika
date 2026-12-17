@@ -6,6 +6,8 @@ import { join, relative } from "node:path";
 
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
+import { SyntaxKind } from "typescript/unstable/ast";
+import { createScanner } from "typescript/unstable/ast/scanner";
 
 const root = join(import.meta.dirname, "..");
 
@@ -88,29 +90,129 @@ const docs = [
   text: readFileSync(join(root, file), "utf8"),
 }));
 
-// A page's code blocks, as written, without their import lines (the types file holds each import once, at its top),
-// and with runs of whitespace made one space, so a formatter's line breaks do not matter.
-/**
- * Code with its layout taken out: no space beside a bracket, one space for any other run, and no trailing comma. The
- * formatter breaks a line by its depth, which differs between a page and the types file, so both read the same here.
- */
-const layoutFree = (code: string): string =>
-  code
-    .replace(/,(\s*[)\]}])/g, "$1")
-    .replace(/\s+/g, " ")
-    .replace(/([([{]) /g, "$1")
-    .replace(/ ([)\]}])/g, "$1")
-    .trim();
+/** One TypeScript token of a code block: its kind and its text as written. */
+type Token = { readonly kind: SyntaxKind; readonly text: string };
 
-/** Each `ts` block of a page, its import statements dropped, whatever lines each spans. */
-const codeBlocks = (page: string): ReadonlyArray<string> =>
-  [...page.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code = ""]) =>
-    layoutFree(code.replace(/^import\b[\s\S]*?;[ \t]*$/gm, "")),
+/** A code block's tokens, comments and whitespace dropped; strings and templates stay whole. */
+const scan = (code: string): ReadonlyArray<Token> => {
+  const scanner = createScanner(true, undefined, code);
+  const found: Array<Token> = [];
+  // The brace depth at which each open template substitution started: its `}` goes on with the template.
+  const templates: Array<number> = [];
+  let depth = 0;
+
+  for (let kind = scanner.scan(); kind !== SyntaxKind.EndOfFile; kind = scanner.scan()) {
+    if (kind === SyntaxKind.OpenBraceToken) {
+      depth += 1;
+    } else if (kind === SyntaxKind.CloseBraceToken && templates.at(-1) === depth) {
+      kind = scanner.reScanTemplateToken(false);
+
+      if (kind === SyntaxKind.TemplateTail) {
+        templates.pop();
+      }
+    } else if (kind === SyntaxKind.CloseBraceToken) {
+      depth -= 1;
+    }
+
+    if (kind === SyntaxKind.TemplateHead) {
+      templates.push(depth);
+    }
+
+    found.push({ kind, text: scanner.getTokenText() });
+  }
+
+  return found;
+};
+
+/**
+ * Where each import statement of a run of tokens ends: from the `import` keyword through `from "…"`, or the module
+ * string alone, and an optional `;`. A dynamic `import(…)` and `import.meta` are no statement.
+ */
+const importEnd = (tokens: ReadonlyArray<Token>, at: number): number | undefined => {
+  const next = tokens[at + 1]?.kind;
+
+  if (
+    tokens[at]?.kind !== SyntaxKind.ImportKeyword ||
+    next === SyntaxKind.OpenParenToken ||
+    next === SyntaxKind.DotToken
+  ) {
+    return undefined;
+  }
+
+  const module = tokens.findIndex(
+    (token, index) =>
+      index > at &&
+      token.kind === SyntaxKind.StringLiteral &&
+      (index === at + 1 || tokens[index - 1]?.kind === SyntaxKind.FromKeyword),
   );
 
-// The module each import line of a page names, so a typo in an import path is caught too.
-const importedModules = (text: string): ReadonlyArray<string> =>
-  [...text.matchAll(/^import .* from "([^"]+)";$/gm)].map(([, name = ""]) => name);
+  if (module === -1) {
+    return undefined;
+  }
+
+  return tokens[module + 1]?.kind === SyntaxKind.SemicolonToken ? module + 2 : module + 1;
+};
+
+/** The module string of each import statement in a code block, without its quotes. */
+const importedModules = (code: string): ReadonlyArray<string> => {
+  const tokens = scan(code);
+
+  return tokens.flatMap((_, at) => {
+    const end = importEnd(tokens, at);
+    const module =
+      end === undefined
+        ? undefined
+        : tokens.slice(at, end).findLast((token) => token.kind === SyntaxKind.StringLiteral);
+
+    return module === undefined ? [] : [module.text.slice(1, -1)];
+  });
+};
+
+const CLOSERS = new Set([
+  SyntaxKind.CloseParenToken,
+  SyntaxKind.CloseBracketToken,
+  SyntaxKind.CloseBraceToken,
+]);
+
+// A separator no token holds, so a match is whole tokens on both sides.
+const SEPARATOR = "\u0001";
+
+/**
+ * A code block as the laws compare it: its TypeScript tokens, with no comment, no whitespace and no comma before a
+ * closing bracket, so a formatter's line breaks and depth do not matter while strings and templates stay whole. The
+ * types file holds each import once, at its top, so a page's import statements are dropped; the file keeps its own.
+ */
+const tokenText = (code: string, imports: "drop" | "keep"): string => {
+  const tokens = scan(code);
+  const kept: Array<string> = [];
+
+  for (let at = 0; at < tokens.length; at += 1) {
+    const end = imports === "drop" ? importEnd(tokens, at) : undefined;
+    const token = tokens[at];
+
+    if (end !== undefined) {
+      at = end - 1;
+    } else if (
+      token !== undefined &&
+      !(
+        token.kind === SyntaxKind.CommaToken &&
+        CLOSERS.has(tokens[at + 1]?.kind ?? SyntaxKind.Unknown)
+      )
+    ) {
+      kept.push(token.text);
+    }
+  }
+
+  return kept.length === 0 ? "" : `${SEPARATOR}${kept.join(SEPARATOR)}${SEPARATOR}`;
+};
+
+/** The code of each `ts` block of a page, as written. */
+const blockCode = (page: string): ReadonlyArray<string> =>
+  [...page.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code = ""]) => code);
+
+/** Each `ts` block of a page, as `tokenText` reads it with its import statements dropped. */
+const codeBlocks = (page: string): ReadonlyArray<string> =>
+  blockCode(page).map((code) => tokenText(code, "drop"));
 
 // P3, the docs' examples compile. They are kept word for word in docs.types.test.ts, which the package's own compiler
 // checks (`tsc`, and the root `typecheck`). This law runs in memory: it reads the README, every page under docs/ and
@@ -121,7 +223,7 @@ const importedModules = (text: string): ReadonlyArray<string> =>
 // in a page, and that module is in the failure.
 it("scenario: P3 every code block of the docs is in the file the compiler checks", () => {
   const source = readFileSync(join(root, "src", "docs.types.test.ts"), "utf8");
-  const checked = layoutFree(source);
+  const checked = tokenText(source, "keep");
   const blocks = docs.flatMap(({ file, text }) =>
     codeBlocks(text).map((block) => ({ file, block })),
   );
@@ -144,7 +246,8 @@ it("scenario: P3 every code block of the docs is in the file the compiler checks
   ).toEqual([]);
   expect(
     docs.flatMap(({ file, text }) =>
-      importedModules(text)
+      blockCode(text)
+        .flatMap(importedModules)
         .filter((name) => !modules.has(name))
         .map((name) => ({ file, name })),
     ),
