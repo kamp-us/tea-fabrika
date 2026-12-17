@@ -134,8 +134,7 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 
 ### Bringing names in
 
-- A path starts with `/`, ends at a space and takes no quotes. The root `/` is the project, so there is no
-  `/project/<name>`. Seven top rooms sit under it: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and
+- A path starts with `/`, ends at a space and takes no quotes. The root `/` is the project. Seven top rooms sit under it: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and
   `/private` ([0122](../../decisions/0122-a-user-belongs-to-one-project-and-the-project-is-the-root.md), [0123](../../decisions/0123-every-container-is-a-room-and-an-entry-is-a-name-a-kind-and-an-id.md)).
 - `from <room> use <names>` brings outside names in. `use <names>` alone means the room the line is in, and
   `from . use <names>` is the same thing written out. The line takes no `as` and has no alias ([0127](../../decisions/0127-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)).
