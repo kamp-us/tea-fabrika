@@ -101,7 +101,7 @@ moves the line here if it does.
   Diagnostics' diagnostics.
 - **Code quality** ([`kalfa/quality/GLOSSARY.md`](../../kalfa/quality/GLOSSARY.md)): what a repo's tests are
   built from (laws, depth, recorder, stub, test database), and the checks that show its code and tests are good:
-  plants, lint rules and size limits.
+  plants and lint rules.
 - **Telemetry** ([`kalfa/telemetry/GLOSSARY.md`](../../kalfa/telemetry/GLOSSARY.md)): what every step of every kalfa
   package did: traces made of spans, the trace stamp and build stamp on ledger entries, and where spans are kept.
 - **Agents** ([`kalfa/agents/GLOSSARY.md`](../../kalfa/agents/GLOSSARY.md)): starting a coding harness and talking to
@@ -243,7 +243,6 @@ words are ours. The client names no operation: each entry point declares the Git
   online, away or offline. Rooms shows it and does not own it. A passkey signing one message is Identity's passkey
   proof, never presence.
 - **Rule** in Code quality is one thing a lint looks for in a repo's files. In Code hosting, a ref rule (a limit on matching refs) is never called a bare rule.
-- **Host gate:** Code quality's host gate says whether this machine may run test files; it checks no text.
 - **Host account vs speaker vs sender.** Identity links a host account to a project member by the site's account id.
   For [an answer on a GitHub issue](../decisions/3674-a-reply-from-a-linked-github-account-can-answer-a-flow-question.md),
   the linked member counts as the sender if the link still holds and the member may answer. A link supplies no

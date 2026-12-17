@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@kalfa/quality": "workspace:*",
-    "@stryker-mutator/instrumenter": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

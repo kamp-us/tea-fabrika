@@ -1,7 +1,7 @@
 # Code quality
 
 What a repo's tests are built from, and the checks that show its code and tests are good: test helpers, mutation
-checks, lint rules and size limits.
+checks and lint rules.
 
 ## Language
 
@@ -13,8 +13,7 @@ _Avoid_: plugin, checker, integration
 ### Tests
 
 **Law**:
-A test that must hold. A plant must make it fail, which shows the law can fail at all. A law carries its own
-plants.
+A test that must hold. A plant must make it fail, which shows the law can fail at all.
 _Avoid_: spec, assertion, case
 
 **Label**:
@@ -49,6 +48,11 @@ A package's `vitest.integration.config.ts`: its own test settings with only its 
 included. Only its `test:integration` script, CI's scheduled integration leg and a hand run on CI or a cloud box use it.
 _Avoid_: integration project, e2e config
 
+**Mutation config**:
+The config a mutation tool runs a package's tests with: its own test settings, less its integration and visual laws.
+One file serves every package; it reads the package's config from the folder the tool runs in.
+_Avoid_: mutator config (mutator's own config file is another thing), stryker config
+
 **Run folder**:
 The one temp folder a main Vitest process makes for each project when it starts. Every fresh home of that run is
 inside it, and main removes it when it ends, whether the run ends plainly or is stopped.
@@ -62,34 +66,16 @@ _Avoid_: fixture database, test DB
 ### Mutation checks
 
 **Mutant**:
-A copy of product code with one small break in it, made by a mutation tool. Stryker's word.
+A copy of product code with one small break in it, made by a mutation tool. mutator's word.
 _Avoid_: mutation, fault, bug
 
 **Plant**:
-One mutant, picked by its shape in the code (the file, the kind of break, the original text and its replacement),
-with the law that must kill it. It is written on that law.
-_Avoid_: seeded bug, fault injection, mutant (for the pair)
-
-**Catalog**:
-A repo's plants, gathered from its laws. No file lists them. Each plant's name is unique in it; one plant gathered
-from several test files is still one plant.
-_Avoid_: registry, plant list, manifest, plant file
-
-**Survey**:
-A list of every mutant on some lines of a file, with what happened to each, used to find the shape of a new plant.
-_Avoid_: scan, explore, dry run
-
-**Answer**:
-What one plant's run came to: killed, elsewhere, survived, no coverage, timeout or error. Only killed proves the law.
-_Avoid_: verdict, result, status, outcome
+A break made by hand in a scratch copy of product code, to see a law fail. It is never committed.
+_Avoid_: seeded bug, fault injection, mutant
 
 **Killed**:
 The law was among the tests that failed on the mutant.
 _Avoid_: caught, passed
-
-**Elsewhere**:
-The mutant was killed, but not by the law.
-_Avoid_: killed by another, wrong killer
 
 **Survived**:
 Every test still passed on the mutant.
@@ -98,11 +84,6 @@ _Avoid_: escaped, missed
 **No coverage**:
 No test ran the mutated code.
 _Avoid_: uncovered, untested
-
-**Host gate**:
-The host's yes or no, asked right before a tool starts test files, on whether this machine may run them. A no stops
-the run.
-_Avoid_: guard, host check, safety check
 
 ### Lint
 
@@ -115,15 +96,6 @@ _Avoid_: base config, preset, shared rules, recommended
 One thing a lint looks for in a repo's files. A rule belongs here only if any repo could use it, or if what is
 specific to one repo is a setting.
 _Avoid_: check, lint (for one rule), plugin
-
-**Banned characters**:
-A rule that some characters must not appear in a file. Which characters, and the text allowed to hold them on
-purpose, are settings; none is built in.
-_Avoid_: em dash rule, character check
-
-**Size limit**:
-A rule that a file has at most a number of lines. Which files, and the number, are settings.
-_Avoid_: map size, line cap, length check
 
 **Diagnostic**:
 What a rule reports about one place in the code. Diagnostics' word.

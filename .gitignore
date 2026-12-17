@@ -15,6 +15,8 @@ runs
 .agents/skills/lead/local.env
 # Turborepo's local cache, run summaries and task logs, at the root and in each package.
 .turbo
+# mutator's cache and reports, in each package it runs in (the mutation workflow).
+.mutator
 # Leftovers a failed `git apply` or `patch` writes, and command output saved at the root.
 *.rej
 *.orig
